@@ -8,3 +8,4 @@ venv/
 README.md
 compose.yaml
 .env
+tests/
