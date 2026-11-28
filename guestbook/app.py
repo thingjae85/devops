@@ -30,21 +30,17 @@ _memory_entries = []
 _memory_visits = 0
 
 if REDIS_HOST:
-    try:
-        import redis
+    import redis
 
-        redis_client = redis.Redis(
-            host=REDIS_HOST,
-            port=REDIS_PORT,
-            password=REDIS_PASSWORD,
-            decode_responses=True,
-            socket_connect_timeout=2,
-        )
-        redis_client.ping()
-        print(f"[INFO] Redis 연결 성공: {REDIS_HOST}:{REDIS_PORT}", flush=True)
-    except Exception as e:
-        print(f"[WARN] Redis 연결 실패 ({e}) → 메모리 모드로 동작합니다.", flush=True)
-        redis_client = None
+    # Readiness checks Redis on every probe, so web Pods can recover when Redis starts later.
+    redis_client = redis.Redis(
+        host=REDIS_HOST,
+        port=REDIS_PORT,
+        password=REDIS_PASSWORD,
+        decode_responses=True,
+        socket_connect_timeout=2,
+        socket_timeout=2,
+    )
 else:
     print("[INFO] REDIS_HOST 없음 → 메모리 모드로 동작합니다.", flush=True)
 
