@@ -17,6 +17,12 @@
 | 08 | Kubernetes 기초와 Pod 자가 복구 | [README](./week08/README.md) |
 | 09 | Deployment, Service와 롤링 업데이트 | [README](./week09/README.md) |
 | 11 | ConfigMap, Secret, Redis와 probe | [README](./week11/README.md) |
+| 12 | GitHub Actions와 GHCR 이미지 게시 | [README](./week12/README.md) |
+| 13 | GitOps와 Argo CD 배포 | [README](./week13/README.md) |
+
+## 최종 프로젝트
+
+[방명록 DevOps 프로젝트](./project/README.md)에 아키텍처, 실행·배포 절차와 실제 검증 결과를 정리했습니다.
 
 ## 과제 항목 안내
 
