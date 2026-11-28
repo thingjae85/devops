@@ -1,0 +1,45 @@
+name: Verify Ubuntu Guestbook
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - '.github/workflows/guestbook-ubuntu.yml'
+      - 'project/demo-ubuntu.sh'
+      - 'guestbook/**'
+      - '!guestbook/k8s/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Ubuntu에서 Compose 실행
+        run: bash project/demo-ubuntu.sh
+      - name: 글 등록 및 web 재시작 후 Redis 저장 확인
+        working-directory: guestbook
+        run: |
+          base=http://127.0.0.1:8080
+          curl --fail --silent --show-error --data-urlencode 'name=Ubuntu CI' \
+            --data-urlencode 'message=Redis write check' "$base/add" >/dev/null
+          curl --fail --silent --show-error "$base/api/entries" |
+            jq -e 'any(.entries[]; .name == "Ubuntu CI" and .message == "Redis write check")'
+          docker compose restart web
+          curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 \
+            "$base/api/entries" |
+            jq -e 'any(.entries[]; .name == "Ubuntu CI" and .message == "Redis write check")'
+      - name: 실패한 서비스 로그 확인
+        if: failure()
+        working-directory: guestbook
+        run: docker compose logs --tail=50
+      - name: 임시 검증 컨테이너와 볼륨 정리
+        if: always()
+        working-directory: guestbook
+        run: docker compose down --volumes
