@@ -27,21 +27,23 @@ Python 3.12, Flask, Redis, Docker Compose, GitHub Actions, GHCR, Kubernetes, Arg
 
 ## 3. 실행 방법
 
-### Docker Compose
+### Ubuntu에서 Docker Compose로 실행
 
-저장소를 내려받고 Bash에서 실행한다. Docker, Docker Compose, OpenSSL이 필요하다.
+Ubuntu에 Docker Engine과 Docker Compose v2가 준비되어 있다면 저장소 루트에서 실행한다. 처음 받을 때는 `git clone https://github.com/thingjae85/devops.git` 후 `cd devops`로 이동한다.
 
 ```bash
-git clone https://github.com/thingjae85/devops.git
-cd devops/guestbook
-if [ ! -f .env ]; then
-  printf 'REDIS_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env
-fi
-docker compose up -d --build --scale web=3
-docker compose ps
+bash project/demo-ubuntu.sh
 ```
 
-브라우저에서 [http://localhost:8080](http://localhost:8080)을 열어 글을 등록한다. 종료는 `docker compose down`으로 하고 Redis 볼륨은 유지된다.
+스크립트가 Flask web 컨테이너 3개, Redis, nginx를 띄우고 `/readyz` 응답을 확인한다. 브라우저에서 [http://localhost:8080](http://localhost:8080)을 열어 글을 등록하면 목록에 추가되고 화면에 `저장소: Redis`가 표시된다. 로그와 종료 명령은 저장소 루트에서 실행한다.
+
+```bash
+docker compose -f guestbook/compose.yaml ps
+docker compose -f guestbook/compose.yaml logs --tail=50 web redis
+docker compose -f guestbook/compose.yaml down
+```
+
+`down`으로 종료하면 Redis 볼륨의 글은 유지된다. Ubuntu가 SSH로 접속한 별도 서버라면 브라우저를 쓰는 PC에서 `ssh -L 8080:127.0.0.1:8080 계정@우분투주소`를 실행한 뒤 [http://localhost:8080](http://localhost:8080)을 연다.
 
 ### Kubernetes와 Argo CD
 
@@ -64,10 +66,10 @@ kubectl -n guestbook rollout status deployment/guestbook --timeout=240s
 kubectl -n argocd wait application/guestbook \
   --for='jsonpath={.status.health.status}=Healthy' --timeout=180s
 kubectl -n guestbook get pods,svc,pvc
-kubectl -n guestbook port-forward svc/guestbook 8080:80
+kubectl -n guestbook port-forward svc/guestbook 8081:80
 ```
 
-[http://localhost:8080](http://localhost:8080)에서 방명록을 연다. 별도 터미널에서 `kubectl -n argocd get application guestbook`으로 동기화 상태를 확인한다. Argo CD UI는 `kubectl -n argocd port-forward svc/argocd-server 8443:443` 후 [https://localhost:8443](https://localhost:8443)에서 열 수 있다. 수업용 실습 클러스터라면 `minikube -p devops-project stop`으로 중지한다.
+[http://localhost:8081](http://localhost:8081)에서 방명록을 연다. 별도 터미널에서 `kubectl -n argocd get application guestbook`으로 동기화 상태를 확인한다. Argo CD UI는 `kubectl -n argocd port-forward svc/argocd-server 8443:443` 후 [https://localhost:8443](https://localhost:8443)에서 열 수 있다. 수업용 실습 클러스터라면 `minikube -p devops-project stop`으로 중지한다.
 
 GHCR 패키지가 비공개라면 `kubectl apply -f argocd-application.yaml` 전에 이 절의 Secret과 ServiceAccount 설정을 추가한다. 패키지 접근 권한이 있는 GitHub 계정과 `read:packages` 권한의 classic 토큰이 필요하다.
 
