@@ -1,0 +1,84 @@
+name: Verify GitOps Deployment
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/guestbook-gitops.yml'
+      - '.github/scripts/verify-gitops.sh'
+      - 'argocd-application.yaml'
+      - 'guestbook/k8s/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: 테스트용 클러스터에 Argo CD 설치
+        env:
+          KIND_EXPERIMENTAL_PROVIDER: docker
+        run: |
+          kind create cluster --name guestbook-test --wait 120s
+          kubectl create namespace argocd
+          kubectl apply -n argocd --server-side --force-conflicts -f \
+            https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+          kubectl wait --for=condition=established crd/applications.argoproj.io --timeout=90s
+      - name: Secret 준비 및 Argo CD에 배포 등록
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +x
+          kubectl create namespace guestbook
+          kubectl -n guestbook create secret generic guestbook-secret \
+            --from-literal=REDIS_PASSWORD="$(openssl rand -hex 24)"
+          kubectl -n guestbook create secret docker-registry ghcr-pull \
+            --docker-server=ghcr.io --docker-username="$GITHUB_ACTOR" --docker-password="$GHCR_TOKEN"
+          kubectl -n guestbook patch serviceaccount default \
+            -p '{"imagePullSecrets":[{"name":"ghcr-pull"}]}'
+          # Keep this disposable run tied to the revision that triggered it.
+          kubectl create --dry-run=client -f argocd-application.yaml -o json | \
+            jq --arg revision "$GITHUB_SHA" '.spec.source.targetRevision = $revision' | kubectl apply -f -
+      - name: 자동 동기화, Redis 공유, readiness 복구 확인
+        run: bash .github/scripts/verify-gitops.sh
+      - name: GHCR 익명 이미지 조회 확인
+        run: |
+          image=$(kubectl -n guestbook get deployment guestbook -o jsonpath='{.spec.template.spec.containers[0].image}')
+          if docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
+            echo '- GHCR 이미지 익명 조회 성공' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '- GHCR 이미지 익명 조회 실패. 검증 클러스터에서는 읽기 토큰 사용.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: 방명록 실행 화면 저장
+        if: success()
+        run: |
+          kubectl -n guestbook port-forward svc/guestbook 18080:80 > "$RUNNER_TEMP/port-forward.log" 2>&1 &
+          forward_pid=$!
+          trap 'kill "$forward_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 \
+            http://127.0.0.1:18080/readyz >/dev/null
+          if [[ -z "$(fc-list :lang=ko)" ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq fonts-noto-cjk
+          fi
+          google-chrome --headless --no-sandbox --disable-dev-shm-usage --hide-scrollbars \
+            --window-size=1280,820 --screenshot="$RUNNER_TEMP/guestbook-demo.png" http://127.0.0.1:18080
+      - name: 실행 화면 올리기
+        uses: actions/upload-artifact@v4
+        with:
+          name: guestbook-demo
+          path: ${{ runner.temp }}/guestbook-demo.png
+      - name: 실패한 리소스 상태 보기
+        if: failure()
+        run: |
+          kubectl -n argocd describe application guestbook || true
+          kubectl -n guestbook get pods,svc,pvc || true
+          kubectl -n guestbook get events --sort-by=.lastTimestamp || true
